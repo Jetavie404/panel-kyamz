@@ -9,3 +9,6 @@
 .file-movebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 15px;margin-bottom:12px;border:1px solid #29292f;border-radius:9px;background:#111114}.file-movebar input[type=text]{flex:1;min-width:160px;background:#09090b;border:1px solid #303037;border-radius:7px;color:#eee;padding:10px;font-size:11px;outline:none}.file-select{width:15px;height:15px;accent-color:#bdbdc5;flex:none}.file-movebar .check{white-space:nowrap}@media(max-width:700px){.file-movebar{align-items:stretch}.file-movebar input[type=text]{min-width:100%;order:3}.file-movebar .btn{flex:1}}
 
 .remember-check{margin-top:-4px!important;margin-bottom:16px!important}.remember-check input{width:15px!important;height:15px!important;display:inline-block!important;margin:0!important;flex:none}
+
+/* Dedicated worker manager */
+.worker-note{margin:0 0 22px}.worker-create{margin-top:22px}.worker-create .muted{font-size:12px;margin:-10px 0 20px}.worker-card-actions{display:flex;gap:7px;flex-wrap:wrap}.worker-card-actions .btn{padding:8px 11px;font-size:10px}.worker-empty{grid-column:1/-1}
