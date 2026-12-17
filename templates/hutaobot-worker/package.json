@@ -1,0 +1,14 @@
+{
+  "name": "hutao-audio-worker",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node worker.js",
+    "check": "node --check worker.js"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0"
+  }
+}
