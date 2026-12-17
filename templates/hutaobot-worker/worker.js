@@ -38,7 +38,7 @@ async function convertAudio(buffer,ext,fallback){const input=temp(`.${ext}`),out
 function visualFilter(style){
  if(style==='crop')return'scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=rgba,setsar=1'
  if(style==='blur')return'[0:v]split[bg][fg];[bg]scale=512:512:force_original_aspect_ratio=increase,crop=512:512,boxblur=22:2[bg2];[fg]scale=512:512:force_original_aspect_ratio=decrease[fg2];[bg2][fg2]overlay=(W-w)/2:(H-h)/2,format=rgba,setsar=1'
- if(style==='disc')return'scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=rgba,geq=lum=lum(X,Y):a=if(lte((X-W/2)*(X-W/2)+(Y-H/2)*(Y-H/2),65000),255,0),setsar=1'
+ if(style==='disc')return "scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=rgba,geq=lum='lum(X,Y)':a='if(lte((X-W/2)*(X-W/2)+(Y-H/2)*(Y-H/2),65000),255,0)',setsar=1"
  return'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,setsar=1'
 }
 async function convertVisual(buffer,filename,style='pas',animated=true,duration=MAX_DURATION,fps=10,quality=42){
