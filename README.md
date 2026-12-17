@@ -38,3 +38,10 @@ Personal, single-account web panel for managing Node.js and Python bot processes
 This is a lightweight personal process panel, **not** a full Pterodactyl-style isolated container manager. Child bot processes run inside the same Railway service/container and share its actual CPU/RAM limits. The memory/CPU selections are currently informational allocation labels; Railway does not enforce them per child process. Deploys/restarts stop child processes; start them again after deployment (or use Railway's service process strategy for production bots). Use a Railway Volume mounted at `/data` for persistence. Railway exposes one public HTTP port per service; bot scripts should use `process.env.PORT` when hosting a web endpoint and use outbound connections for WhatsApp/Telegram.
 
 Only run scripts you trust. The panel allows its authenticated owner to execute configurable startup commands. Keep the Railway domain private and use a strong password hash and session secret.
+
+
+## Dedicated worker support (HutaoBot)
+
+The panel includes a **Worker HutaoBot** workspace for creating and managing a dedicated Node.js worker process alongside existing bot processes. Create a worker from the Worker HutaoBot page, then use **Kelola** to upload/replace its source files, inspect logs, and start/stop/restart it. Worker folders and metadata live under `DATA_DIR/servers` and persist when the configured volume is mounted.
+
+**Resource note:** worker processes share the same host/container CPU and RAM as the panel and all other child processes. The memory/CPU fields are labels only; they are not OS-enforced limits. For a small VPS, start with one worker process and keep job concurrency low in the worker application. This panel change manages the worker lifecycle; it does not itself implement audio conversion, a job queue, or a WhatsApp socket bridge. The existing RoxyLabs MD bot must remain the owner of the WhatsApp connection, and a separately authenticated bridge is required before worker results can be sent through that socket.
