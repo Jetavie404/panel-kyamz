@@ -46,7 +46,7 @@
     try {
       const result = await api('/servers',{method:'POST',body:JSON.stringify(body)});
       // Replace the generic starter file with a persistent idle worker scaffold so auto-restart does not loop.
-      await api('/servers/'+encodeURIComponent(result.server.id)+'/file',{method:'PUT',body:JSON.stringify({path:'index.js',content:"'use strict';\\nconsole.log('[HutaoBot Worker] Process online. Replace this scaffold with the worker runtime.');\\nsetInterval(() => {}, 60_000);\\n"})});
+      await api('/servers/'+encodeURIComponent(result.server.id)+'/file',{method:'PUT',body:JSON.stringify({path:'index.js',content:"'use strict';\nconsole.log('[HutaoBot Worker] Process online. Replace this scaffold with the worker runtime.');\nsetInterval(() => {}, 60_000);\n"})});
       $w('#workerCreateForm').classList.add('hidden'); toast('Worker berhasil dibuat');
       await loadOverview(); await refresh(); openServer(result.server.id);
     } catch(err) { toast(err.message,true); }
