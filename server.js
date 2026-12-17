@@ -38,6 +38,17 @@ if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
   process.exit(1);
 }
 fs.mkdirSync(SERVERS_DIR, { recursive: true });
+const WORKER_MARKER = '[[KYAMZ_WORKER:HUTAOBOT]]';
+const WORKER_PORT = 18787;
+const WORKER_TOKEN_FILE = path.join(DATA_DIR, '.hutao-worker-token');
+let WORKER_TOKEN;
+try {
+  WORKER_TOKEN = fs.readFileSync(WORKER_TOKEN_FILE, 'utf8').trim();
+  if (WORKER_TOKEN.length < 32) throw new Error('invalid worker token');
+} catch {
+  WORKER_TOKEN = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(WORKER_TOKEN_FILE, WORKER_TOKEN, { mode: 0o600 });
+}
 
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
@@ -70,6 +81,19 @@ function serverDir(id) { if (!safeId(id)) throw new Error('ID server tidak valid
 function metaPath(id) { return path.join(serverDir(id), 'panel.json'); }
 function readMeta(id) { return JSON.parse(fs.readFileSync(metaPath(id), 'utf8')); }
 function writeMeta(meta) { fs.writeFileSync(metaPath(meta.id), JSON.stringify(meta, null, 2)); }
+function isHutaoWorker(meta) { return String(meta?.note || '').includes(WORKER_MARKER); }
+function installHutaoWorker(id) {
+  const meta = readMeta(id);
+  if (!isHutaoWorker(meta)) throw new Error('Server ini bukan Worker HutaoBot.');
+  if (running.get(id)?.child && running.get(id).child.exitCode === null) throw new Error('Stop Worker sebelum memasang atau memperbarui runtime.');
+  const templateDir = path.join(__dirname, 'templates', 'hutaobot-worker');
+  fs.writeFileSync(path.join(serverDir(id), 'worker.js'), fs.readFileSync(path.join(templateDir, 'worker.js'), 'utf8'));
+  fs.writeFileSync(path.join(serverDir(id), 'package.json'), fs.readFileSync(path.join(templateDir, 'package.json'), 'utf8'));
+  meta.runtime = 'node';
+  meta.startup = 'if [ ! -d node_modules/ffmpeg-static ]; then npm install --omit=dev; fi; npm start';
+  writeMeta(meta);
+  return meta;
+}
 function resolveFile(id, rel = '') {
   const root = serverDir(id);
   const normalized = String(rel).replace(/\\/g, '/');
@@ -144,7 +168,15 @@ function startServer(id) {
   const proc = { child: null, startedAt: Date.now(), autoStopping: false, stopping: false, restartCount: 0, forceKillTimer: null };
   // This command is intentionally owner-configurable: only the authenticated personal panel can call it.
   const child = spawn('/bin/sh', ['-lc', cmd], {
-    cwd, shell: false, env: { ...process.env, PORT: String(meta.port || process.env.PORT || 3000), PANEL_SERVER_ID: id },
+    cwd, shell: false, env: {
+      ...process.env,
+      PORT: String(isHutaoWorker(meta) ? WORKER_PORT : (meta.port || process.env.PORT || 3000)),
+      PANEL_SERVER_ID: id,
+      HUTAOBOT_WORKER_TOKEN: WORKER_TOKEN,
+      HUTAOBOT_WORKER_URL: isHutaoWorker(meta) ? '' : `http://127.0.0.1:${WORKER_PORT}`,
+      HUTAOBOT_WORKER_PORT: String(WORKER_PORT),
+      HUTAOBOT_WORKER_HOST: '127.0.0.1'
+    },
     stdio: ['pipe', 'pipe', 'pipe'], detached: true
   });
   proc.child = child; running.set(id, proc);
@@ -219,14 +251,22 @@ app.post('/api/servers', (req, res) => {
   try {
     const name = String(req.body.name || '').trim().slice(0, 60);
     const runtime = req.body.runtime === 'python' ? 'python' : 'node';
+    const note = String(req.body.note || '').slice(0, 180);
+    const isWorker = note.includes(WORKER_MARKER);
     if (!name) return res.status(400).json({ error: 'Nama server wajib diisi.' });
+    if (isWorker && listServers().some(isHutaoWorker)) return res.status(409).json({ error: 'Worker HutaoBot sudah ada. Gunakan Worker yang sudah tersedia.' });
     const id = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     const dir = serverDir(id); fs.mkdirSync(dir, { recursive: true });
-    const meta = { id, name, runtime, startup: String(req.body.startup || (runtime === 'python' ? 'python3 main.py' : 'node index.js')).slice(0, 300), note: String(req.body.note || '').slice(0, 180), memoryMB: Number(req.body.memoryMB || 512), cpuPercent: Number(req.body.cpuPercent || 10), port: 0, autoRestart: !!req.body.autoRestart, createdAt: new Date().toISOString() };
+    const meta = { id, name, runtime: isWorker ? 'node' : runtime, startup: isWorker ? 'npm start' : String(req.body.startup || (runtime === 'python' ? 'python3 main.py' : 'node index.js')).slice(0, 300), note, memoryMB: Number(req.body.memoryMB || 512), cpuPercent: Number(req.body.cpuPercent || 10), port: 0, autoRestart: !!req.body.autoRestart, createdAt: new Date().toISOString() };
     writeMeta(meta);
-    fs.writeFileSync(path.join(dir, runtime === 'python' ? 'main.py' : 'index.js'), runtime === 'python' ? 'print("Bot berjalan")\n' : 'console.log("Bot berjalan");\n');
-    res.json({ ok: true, server: meta });
+    if (isWorker) installHutaoWorker(id);
+    else fs.writeFileSync(path.join(dir, runtime === 'python' ? 'main.py' : 'index.js'), runtime === 'python' ? 'print("Bot berjalan")\\n' : 'console.log("Bot berjalan");\\n');
+    res.json({ ok: true, server: readMeta(id) });
   } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/servers/:id/install-worker', (req, res) => {
+  try { const meta = installHutaoWorker(req.params.id); res.json({ ok: true, server: meta, message: 'Runtime HutaoBot terpasang. Start Worker untuk mengaktifkannya.' }); }
+  catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.get('/api/servers/:id', (req, res) => {
   try { const m = readMeta(req.params.id); res.json({ ...m, status: running.has(m.id) ? 'running' : 'stopped', stats: getStats(m.id) }); }
