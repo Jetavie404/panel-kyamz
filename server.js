@@ -264,9 +264,20 @@ app.post('/api/servers', (req, res) => {
     res.json({ ok: true, server: readMeta(id) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
-app.post('/api/servers/:id/install-worker', (req, res) => {
-  try { const meta = installHutaoWorker(req.params.id); res.json({ ok: true, server: meta, message: 'Runtime HutaoBot terpasang. Start Worker untuk mengaktifkannya.' }); }
-  catch (e) { res.status(400).json({ error: e.message }); }
+app.post('/api/servers/:id/install-worker', async (req, res) => {
+  try {
+    const proc = running.get(req.params.id);
+    if (proc?.child && proc.child.exitCode === null) {
+      stopServer(req.params.id);
+      await Promise.race([
+        new Promise(resolve => proc.child.once('exit', resolve)),
+        new Promise(resolve => setTimeout(resolve, 6500))
+      ]);
+      if (proc.child.exitCode === null) return res.status(504).json({ error: 'Worker belum berhenti. Tekan Stop, tunggu sampai Stopped, lalu coba lagi.' });
+    }
+    const meta = installHutaoWorker(req.params.id);
+    res.json({ ok: true, server: meta, message: 'Runtime HutaoBot terpasang. Start Worker untuk mengaktifkannya.' });
+  } catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.get('/api/servers/:id', (req, res) => {
   try { const m = readMeta(req.params.id); res.json({ ...m, status: running.has(m.id) ? 'running' : 'stopped', stats: getStats(m.id) }); }
