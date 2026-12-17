@@ -214,19 +214,51 @@ app.post('/api/login', async (req, res) => {
 app.post('/api/logout', auth, (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get('/api/me', (req, res) => res.json({ authenticated: !!req.session?.authenticated, username: USERNAME }));
 
+
 const hutaobotWebUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024, files: 2, fields: 20 } });
+const usedHutaoUploadTickets = new Map();
+function hutaobotWebCors(req, res, next) {
+  const origin = String(req.headers.origin || '');
+  const allowed = String(process.env.HUTAOBOT_WEB_ORIGIN || '').split(',').map(x => x.trim()).filter(Boolean);
+  if (origin && !allowed.includes(origin)) return res.status(403).json({ error: 'Origin web HutaoBot tidak diizinkan. Atur HUTAOBOT_WEB_ORIGIN di Railway.' });
+  if (origin) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.set('Access-Control-Max-Age', '600');
+  }
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+}
 function hutaobotWebAuth(req, res, next) {
   const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
-  const expected = Buffer.from(WORKER_TOKEN);
-  const actual = Buffer.from(supplied);
+  if (req.method === 'POST') {
+    const parts = supplied.split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1]) return res.status(401).json({ error: 'Tiket upload HutaoBot tidak valid.' });
+    let payload, actual;
+    try { payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')); actual = Buffer.from(parts[1], 'base64url'); }
+    catch { return res.status(401).json({ error: 'Tiket upload HutaoBot rusak.' }); }
+    const expected = crypto.createHmac('sha256', WORKER_TOKEN).update(parts[0]).digest();
+    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected) ||
+        payload.scope !== 'job:create' || !Number.isFinite(payload.exp) || payload.exp < Math.floor(Date.now() / 1000) ||
+        typeof payload.nonce !== 'string' || usedHutaoUploadTickets.has(payload.nonce)) {
+      return res.status(401).json({ error: 'Tiket upload kedaluwarsa atau sudah digunakan.' });
+    }
+    usedHutaoUploadTickets.set(payload.nonce, payload.exp);
+    for (const [nonce, exp] of usedHutaoUploadTickets) if (exp < Math.floor(Date.now() / 1000)) usedHutaoUploadTickets.delete(nonce);
+    return next();
+  }
+  const expected = Buffer.from(WORKER_TOKEN), actual = Buffer.from(supplied);
   if (!supplied || actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
     return res.status(401).json({ error: 'Token HutaoBot tidak valid.' });
   }
   next();
 }
-// Public, token-protected gateway for the Vercel frontend. The Worker itself
-// remains bound to 127.0.0.1 and is never exposed directly to the internet.
-app.post('/api/hutaobot/api/jobs', hutaobotWebAuth, hutaobotWebUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'visual', maxCount: 1 }]), async (req, res) => {
+// Browser uploads go straight to this gateway so large media never passes
+// through a Vercel Function request body. The Worker stays private on loopback.
+app.options('/api/hutaobot/api/jobs', hutaobotWebCors);
+app.post('/api/hutaobot/api/jobs', hutaobotWebCors, hutaobotWebAuth, hutaobotWebUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'visual', maxCount: 1 }]), async (req, res) => {
   try {
     const audio = req.files?.audio?.[0], visual = req.files?.visual?.[0];
     if (!audio || !visual) return res.status(400).json({ error: 'File audio dan visual wajib diunggah.' });
