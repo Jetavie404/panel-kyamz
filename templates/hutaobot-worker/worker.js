@@ -25,15 +25,15 @@ async function readBody(req,max=MAX_BYTES){const chunks=[];let size=0;for await(
 function parseMultipart(buffer,type){
  const m=/boundary=(?:"([^"]+)"|([^;]+))/i.exec(String(type||''));if(!m)throw Object.assign(new Error('Multipart boundary tidak ditemukan.'),{status:400})
  const boundary=Buffer.from(`--${m[1]||m[2]}`),fields=Object.create(null);let cursor=0
- while(true){const start=buffer.indexOf(boundary,cursor);if(start<0)break;let ps=start+boundary.length;if(buffer.subarray(ps,ps+2).toString()==='--')break;if(buffer.subarray(ps,ps+2).toString()==='\\r\\n')ps+=2
-  const he=buffer.indexOf(Buffer.from('\\r\\n\\r\\n'),ps);if(he<0)break;const headers=buffer.subarray(ps,he).toString('utf8'),bs=he+4,next=buffer.indexOf(Buffer.concat([Buffer.from('\\r\\n'),boundary]),bs);if(next<0)break
-  const disp=/content-disposition:\\s*form-data;([^\\r\\n]+)/i.exec(headers)?.[1]||'',name=/name="([^"]+)"/i.exec(disp)?.[1],filename=/filename="([^"]*)"/i.exec(disp)?.[1]||''
-  if(name)fields[name]={data:Buffer.from(buffer.subarray(bs,next)),filename,contentType:/content-type:\\s*([^\\r\\n]+)/i.exec(headers)?.[1]?.trim()||''}
+ while(true){const start=buffer.indexOf(boundary,cursor);if(start<0)break;let ps=start+boundary.length;if(buffer.subarray(ps,ps+2).toString()==='--')break;if(buffer.subarray(ps,ps+2).toString()==='\r\n')ps+=2
+  const he=buffer.indexOf(Buffer.from('\r\n\r\n'),ps);if(he<0)break;const headers=buffer.subarray(ps,he).toString('utf8'),bs=he+4,next=buffer.indexOf(Buffer.concat([Buffer.from('\r\n'),boundary]),bs);if(next<0)break
+  const disp=/content-disposition:\s*form-data;([^\r\n]+)/i.exec(headers)?.[1]||'',name=/name="([^"]+)"/i.exec(disp)?.[1],filename=/filename="([^"]*)"/i.exec(disp)?.[1]||''
+  if(name)fields[name]={data:Buffer.from(buffer.subarray(bs,next)),filename,contentType:/content-type:\s*([^\r\n]+)/i.exec(headers)?.[1]?.trim()||''}
   cursor=next+2
  }return fields
 }
 function send(res,status,payload){const body=Buffer.from(JSON.stringify(payload));res.writeHead(status,{'content-type':'application/json; charset=utf-8','content-length':body.length,'cache-control':'no-store'});res.end(body)}
-function secondsFrom(stderr,fallback){const hits=[...String(stderr||'').matchAll(/time=(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)/g)],last=hits.at(-1),measured=last?Number(last[1])*3600+Number(last[2])*60+Number(last[3]):Number(fallback||5);return Math.max(1,Math.min(MAX_DURATION,Math.ceil(measured||fallback||5)))}
+function secondsFrom(stderr,fallback){const hits=[...String(stderr||'').matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)],last=hits.at(-1),measured=last?Number(last[1])*3600+Number(last[2])*60+Number(last[3]):Number(fallback||5);return Math.max(1,Math.min(MAX_DURATION,Math.ceil(measured||fallback||5)))}
 async function convertAudio(buffer,ext,fallback){const input=temp(`.${ext}`),output=temp('.ogg');try{await fs.writeFile(input,buffer);const {stderr}=await run(['-y','-i',input,'-vn','-map','0:a:0','-t',String(MAX_DURATION),'-af','aresample=48000:async=1:first_pts=0','-c:a','libopus','-b:a','48k','-ac','1','-ar','48000','-application','audio','-f','ogg',output],120000);const ogg=await fs.readFile(output);if(ogg.length<200)throw new Error('Audio kosong atau tidak terbaca.');return{ogg,seconds:secondsFrom(stderr,fallback)}}finally{await fs.unlink(input).catch(()=>{});await fs.unlink(output).catch(()=>{})}}
 function visualFilter(style){
  if(style==='crop')return'scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=rgba,setsar=1'
@@ -56,13 +56,13 @@ async function executeJob(job,fields){
   const style=String(fields.style?.data?.toString()||'pas');if(!['pas','crop','blur','disc','pulse','wave'].includes(style))throw new Error('Gaya sticker tidak valid.')
   const duration=Math.max(1,Math.min(MAX_DURATION,Number(fields.duration?.data?.toString()||MAX_DURATION))),fps=Math.max(5,Math.min(15,Number(fields.fps?.data?.toString()||10)))
   const quality=String(fields.quality?.data?.toString()||'Standar')==='Tinggi'?60:42
-  const animated=/\\.(gif|mp4|webm|mov|m4v|ogv)$/i.test(visual.filename)||/^video\\//i.test(visual.contentType)||/gif/i.test(visual.contentType)
+  const animated=/\.(gif|mp4|webm|mov|m4v|ogv)$/i.test(visual.filename)||/^video\//i.test(visual.contentType)||/gif/i.test(visual.contentType)
   job.progress=15;job.message='Mengonversi audio ke OGG/Opus.'
   const ext=path.extname(audio.filename||'').slice(1).toLowerCase().replace(/[^a-z0-9]/g,'')||'mp3',converted=await convertAudio(audio.data,ext,duration)
   job.progress=55;job.message='Membuat WebP sticker.'
   const webp=await convertVisual(visual.data,visual.filename,style,animated,duration,fps,quality)
   job.progress=82;job.message='Mengirim sticker ke WhatsApp Channel.'
-  const response=await fetch(`${BOT_BRIDGE.replace(/\\/+$/,'')}/api/send-audio-sticker`,{method:'POST',headers:{authorization:`Bearer ${TOKEN}`,'content-type':'application/json'},body:JSON.stringify({webp:webp.toString('base64'),ogg:converted.ogg.toString('base64'),seconds:converted.seconds,animated,packname:fields.packname?.data?.toString()||'HutaoBot',author:fields.author?.data?.toString()||'HutaoBot Studio'}),signal:AbortSignal.timeout(90000)})
+  const response=await fetch(`${BOT_BRIDGE.replace(/\/+$/,'')}/api/send-audio-sticker`,{method:'POST',headers:{authorization:`Bearer ${TOKEN}`,'content-type':'application/json'},body:JSON.stringify({webp:webp.toString('base64'),ogg:converted.ogg.toString('base64'),seconds:converted.seconds,animated,packname:fields.packname?.data?.toString()||'HutaoBot',author:fields.author?.data?.toString()||'HutaoBot Studio'}),signal:AbortSignal.timeout(90000)})
   const result=await response.json().catch(()=>({}));if(!response.ok||!result.ok)throw new Error(result.error||`WhatsApp Bridge HTTP ${response.status}`)
   job.status='sent';job.progress=100;job.message='Audio sticker berhasil dikirim ke WhatsApp Channel.';job.completedAt=new Date().toISOString()
  }catch(error){job.status='failed';job.progress=100;job.error=error?.message||'Pekerjaan gagal.';job.message=job.error;job.completedAt=new Date().toISOString()}
@@ -83,7 +83,7 @@ const server=http.createServer(async(req,res)=>{
   try{const fields=parseMultipart(await readBody(req),req.headers['content-type']),id=crypto.randomUUID(),job={id,status:'queued',progress:0,message:'Menunggu antrean Worker.',createdAt:new Date().toISOString()};jobs.set(id,job);pruneJobs();const task=queue.catch(()=>{}).then(()=>executeJob(job,fields));queue=task.then(()=>undefined,()=>undefined);return send(res,202,{ok:true,jobId:id,status:job.status})}
   catch(error){return send(res,error.status||400,{ok:false,error:error.message||'Upload gagal.'})}
  }
- const match=pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]{36})$/i)
+ const match=pathname.match(/^\/api\/jobs\/([a-f0-9-]{36})$/i)
  if(req.method==='GET'&&match){const job=jobs.get(match[1]);return job?send(res,200,{ok:true,job:{...job}}):send(res,404,{ok:false,error:'Pekerjaan tidak ditemukan atau sudah kedaluwarsa.'})}
  return send(res,404,{ok:false,error:'Not found'})
 })
