@@ -37,7 +37,7 @@
     try {
       await api('/servers/'+encodeURIComponent(id)+'/stop',{method:'POST'});
       await api('/servers/'+encodeURIComponent(id)+'/install-worker',{method:'POST'});
-      toast('Runtime HutaoBot terpasang. Buka Kelola untuk menjalankan npm install, lalu Start.');
+      toast('Runtime HutaoBot terpasang. Tekan Start; dependency FFmpeg dipasang otomatis saat pertama berjalan.');
       await refresh(); openServer(id);
     } catch(e) { toast(e.message,true); }
   }
