@@ -41,13 +41,28 @@ function visualFilter(style){
  if(style==='disc')return "scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=rgba,geq=lum='lum(X,Y)':a='if(lte((X-W/2)*(X-W/2)+(Y-H/2)*(Y-H/2),65000),255,0)',setsar=1"
  return'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,setsar=1'
 }
-async function convertVisual(buffer,filename,style='pas',animated=true,duration=MAX_DURATION,fps=10,quality=42){
- const ext=(path.extname(filename||'').slice(1).toLowerCase().replace(/[^a-z0-9]/g,'')||'mp4').slice(0,8),input=temp(`.${ext}`),output=temp('.webp')
- try{await fs.writeFile(input,buffer);const rates=animated?[[Math.min(15,Math.max(5,fps)),48],[10,36],[7,25],[5,18]]:[[1,60]];let webp
-  for(const[rate,q]of rates){const filter=visualFilter(style),args=['-y'];if(!animated)args.push('-loop','1');args.push('-i',input,'-t',String(animated?duration:1),'-an');if(style==='blur')args.push('-filter_complex',filter);else args.push('-vf',filter);args.push('-c:v','libwebp','-lossless','0','-compression_level','4','-q:v',String(Math.min(q,quality||q)),'-loop','0',output);await run(args,150000);webp=await fs.readFile(output);if(webp.length<=900*1024)break}
+
+async function convertVisual(inputBuffer,filename,style='pas',animated=true,duration=MAX_DURATION,fps=10,quality=42,audioBuffer=null,audioExt='mp3'){
+ const ext=(path.extname(filename||'').slice(1).toLowerCase().replace(/[^a-z0-9]/g,'')||'mp4').slice(0,8),input=temp('.'+ext),output=temp('.webp'),audioInput=audioBuffer?temp('.'+audioExt):null
+ const reactive=['pulse','wave'].includes(style)&&Boolean(audioInput),motion=Boolean(animated||reactive)
+ try{
+  await fs.writeFile(input,inputBuffer);if(audioInput)await fs.writeFile(audioInput,audioBuffer)
+  const rates=motion?[[Math.min(15,Math.max(5,fps)),48],[10,36],[7,25],[5,18]]:[[1,60]];let webp
+  for(const[rate,q]of rates){
+   const args=['-y'];if(!animated)args.push('-loop','1');args.push('-i',input);if(reactive)args.push('-i',audioInput);args.push('-t',String(motion?duration:1),'-an')
+   if(reactive){
+    const show=style==='wave'
+     ? '[1:a]aformat=channel_layouts=mono,showwaves=s=512x140:mode=line:colors=white@0.9:rate=12,format=rgba[wave];[0:v]scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba[base];[base][wave]overlay=0:H-h-20:format=auto,format=rgba,setsar=1'
+     : '[1:a]aformat=channel_layouts=mono,showwaves=s=512x512:mode=p2p:colors=white@0.75:rate=12,format=rgba[wave];[0:v]scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba[base];[base][wave]overlay=0:0:format=auto,format=rgba,setsar=1'
+    args.push('-filter_complex',show)
+   }else if(style==='blur')args.push('-filter_complex',visualFilter(style));else args.push('-vf',visualFilter(style))
+   args.push('-c:v','libwebp','-lossless','0','-compression_level','4','-q:v',String(Math.min(q,quality||q)),'-loop','0',output)
+   await run(args,150000);webp=await fs.readFile(output);if(webp.length<=900*1024)break
+  }
   if(!webp?.length)throw new Error('Gagal membuat sticker dari media visual.');return webp
- }finally{await fs.unlink(input).catch(()=>{});await fs.unlink(output).catch(()=>{})}
+ }finally{await fs.unlink(input).catch(()=>{});if(audioInput)await fs.unlink(audioInput).catch(()=>{});await fs.unlink(output).catch(()=>{})}
 }
+
 async function executeJob(job,fields){
  try{
   job.status='processing';job.progress=5;job.message='Memvalidasi media.'
@@ -56,11 +71,11 @@ async function executeJob(job,fields){
   const style=String(fields.style?.data?.toString()||'pas');if(!['pas','crop','blur','disc','pulse','wave'].includes(style))throw new Error('Gaya sticker tidak valid.')
   const duration=Math.max(1,Math.min(MAX_DURATION,Number(fields.duration?.data?.toString()||MAX_DURATION))),fps=Math.max(5,Math.min(15,Number(fields.fps?.data?.toString()||10)))
   const quality=String(fields.quality?.data?.toString()||'Standar')==='Tinggi'?60:42
-  const animated=/\.(gif|mp4|webm|mov|m4v|ogv)$/i.test(visual.filename)||/^video\//i.test(visual.contentType)||/gif/i.test(visual.contentType)
+  const motionVisual=/\.(gif|mp4|webm|mov|m4v|ogv)$/i.test(visual.filename)||/^video\//i.test(visual.contentType)||/gif/i.test(visual.contentType),animated=motionVisual||['pulse','wave'].includes(style)
   job.progress=15;job.message='Mengonversi audio ke OGG/Opus.'
   const ext=path.extname(audio.filename||'').slice(1).toLowerCase().replace(/[^a-z0-9]/g,'')||'mp3',converted=await convertAudio(audio.data,ext,duration)
   job.progress=55;job.message='Membuat WebP sticker.'
-  const webp=await convertVisual(visual.data,visual.filename,style,animated,duration,fps,quality)
+  const webp=await convertVisual(visual.data,visual.filename,style,animated,duration,fps,quality,audio.data,ext)
   job.progress=82;job.message='Mengirim sticker ke WhatsApp Channel.'
   const response=await fetch(`${BOT_BRIDGE.replace(/\/+$/,'')}/api/send-audio-sticker`,{method:'POST',headers:{authorization:`Bearer ${TOKEN}`,'content-type':'application/json'},body:JSON.stringify({webp:webp.toString('base64'),ogg:converted.ogg.toString('base64'),seconds:converted.seconds,animated,packname:fields.packname?.data?.toString()||'HutaoBot',author:fields.author?.data?.toString()||'HutaoBot Studio'}),signal:AbortSignal.timeout(90000)})
   const result=await response.json().catch(()=>({}));if(!response.ok||!result.ok)throw new Error(result.error||`WhatsApp Bridge HTTP ${response.status}`)
