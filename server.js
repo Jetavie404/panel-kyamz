@@ -105,8 +105,15 @@ function resolveFile(id, rel = '') {
 function listServers() {
   return fs.readdirSync(SERVERS_DIR, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => {
     try {
-      const m = readMeta(x.name), proc = running.get(m.id);
-      return { ...m, status: proc && proc.child && proc.child.exitCode === null ? 'running' : 'stopped', pid: proc?.child?.pid || null };
+      const m = readMeta(x.name);
+      // Folder name is the canonical server ID. Older or manually restored
+      // panel.json files can contain a stale ID, which makes detail routes 404.
+      if (m.id !== x.name) {
+        m.id = x.name;
+        writeMeta(m);
+      }
+      const proc = running.get(x.name);
+      return { ...m, id: x.name, status: proc && proc.child && proc.child.exitCode === null ? 'running' : 'stopped', pid: proc?.child?.pid || null };
     } catch { return null; }
   }).filter(Boolean);
 }
