@@ -232,7 +232,7 @@ function hutaobotWebCors(req, res, next) {
   next();
 }
 function hutaobotWebAuth(req, res, next) {
-  const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+  const supplied = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (req.method === 'POST') {
     const parts = supplied.split('.');
     if (parts.length !== 2 || !parts[0] || !parts[1]) return res.status(401).json({ error: 'Tiket upload HutaoBot tidak valid.' });
