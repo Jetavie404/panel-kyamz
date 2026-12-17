@@ -213,7 +213,59 @@ app.post('/api/login', async (req, res) => {
 });
 app.post('/api/logout', auth, (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get('/api/me', (req, res) => res.json({ authenticated: !!req.session?.authenticated, username: USERNAME }));
+
+const hutaobotWebUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024, files: 2, fields: 20 } });
+function hutaobotWebAuth(req, res, next) {
+  const supplied = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '');
+  const expected = Buffer.from(WORKER_TOKEN);
+  const actual = Buffer.from(supplied);
+  if (!supplied || actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
+    return res.status(401).json({ error: 'Token HutaoBot tidak valid.' });
+  }
+  next();
+}
+// Public, token-protected gateway for the Vercel frontend. The Worker itself
+// remains bound to 127.0.0.1 and is never exposed directly to the internet.
+app.post('/api/hutaobot/api/jobs', hutaobotWebAuth, hutaobotWebUpload.fields([{ name: 'audio', maxCount: 1 }, { name: 'visual', maxCount: 1 }]), async (req, res) => {
+  try {
+    const audio = req.files?.audio?.[0], visual = req.files?.visual?.[0];
+    if (!audio || !visual) return res.status(400).json({ error: 'File audio dan visual wajib diunggah.' });
+    const form = new FormData();
+    form.append('audio', new Blob([audio.buffer], { type: audio.mimetype || 'application/octet-stream' }), audio.originalname);
+    form.append('visual', new Blob([visual.buffer], { type: visual.mimetype || 'application/octet-stream' }), visual.originalname);
+    for (const key of ['style', 'packname', 'author', 'duration', 'fps', 'quality', 'volume', 'fade', 'static']) {
+      if (typeof req.body?.[key] === 'string') form.append(key, req.body[key]);
+    }
+    const upstream = await fetch(`http://127.0.0.1:${WORKER_PORT}/api/jobs`, {
+      method: 'POST', headers: { authorization: `Bearer ${WORKER_TOKEN}` }, body: form,
+      cache: 'no-store', signal: AbortSignal.timeout(120000)
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    return res.status(upstream.status).json(payload);
+  } catch (error) {
+    return res.status(502).json({ error: error.message || 'Worker HutaoBot tidak dapat dijangkau.' });
+  }
+});
+app.get('/api/hutaobot/api/jobs/:id', hutaobotWebAuth, async (req, res) => {
+  if (!/^[a-f0-9-]{36}$/i.test(String(req.params.id || ''))) return res.status(400).json({ error: 'ID pekerjaan tidak valid.' });
+  try {
+    const upstream = await fetch(`http://127.0.0.1:${WORKER_PORT}/api/jobs/${encodeURIComponent(req.params.id)}`, {
+      headers: { authorization: `Bearer ${WORKER_TOKEN}` }, cache: 'no-store', signal: AbortSignal.timeout(15000)
+    });
+    const payload = await upstream.json().catch(() => ({}));
+    return res.status(upstream.status).json(payload);
+  } catch {
+    return res.status(502).json({ error: 'Worker HutaoBot tidak dapat dijangkau.' });
+  }
+});
+
 app.use('/api', auth);
+
+app.get('/api/hutaobot/config', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, workerUrl: `${req.protocol}://${req.get('host')}/api/hutaobot`, token: WORKER_TOKEN });
+});
+
 
 function readContainerMemoryMB() {
   // Prefer the container's cgroup memory limits/usage (Railway), not the
