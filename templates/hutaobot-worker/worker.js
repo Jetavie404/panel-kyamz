@@ -54,8 +54,8 @@ async function convertVisual(inputBuffer,filename,style='pas',animated=true,dura
     const show=style==='wave'
      ? '[1:a]aformat=channel_layouts=mono,showwaves=s=512x140:mode=line:colors=white@0.9:rate=12,format=rgba[wave];[0:v]scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba[base];[base][wave]overlay=0:H-h-20:format=auto,format=rgba,setsar=1'
      : '[1:a]aformat=channel_layouts=mono,showwaves=s=512x512:mode=p2p:colors=white@0.75:rate=12,format=rgba[wave];[0:v]scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba[base];[base][wave]overlay=0:0:format=auto,format=rgba,setsar=1'
-    args.push('-filter_complex',show)
-   }else if(style==='blur')args.push('-filter_complex',visualFilter(style));else args.push('-vf',visualFilter(style))
+    args.push('-filter_complex',show+',fps='+rate)
+   }else if(style==='blur')args.push('-filter_complex',visualFilter(style)+',fps='+rate);else args.push('-vf',visualFilter(style)+',fps='+rate)
    args.push('-c:v','libwebp','-lossless','0','-compression_level','4','-q:v',String(Math.min(q,quality||q)),'-loop','0',output)
    await run(args,150000);webp=await fs.readFile(output);if(webp.length<=900*1024)break
   }
